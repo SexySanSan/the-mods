@@ -135,6 +135,16 @@ client.on("interactionCreate", async interaction => {
         return;
       }
 
+      if (keyword === "JOB") {
+        console.log(`Banned word heard from ${userId}`);
+        const member = current.members.get(userId);
+        if (!member) return;
+        await current.send(`<@${userId}> that word is banned`)
+          .catch(error => console.error("Could not announce:", error.message));
+        await member.voice.disconnect("Said a banned word");
+        return;
+      }
+
       if (keyword === "SORRY") {
         console.log(`Sorry heard from ${userId}`);
         await release(current.guild.id);
