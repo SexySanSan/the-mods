@@ -1,19 +1,15 @@
 
 require("dotenv").config();
 
-const {
-  Client,
-  GatewayIntentBits,
-  PermissionsBitField,
-  ChannelType
-} = require("discord.js");
+const { Client, GatewayIntentBits } = require("discord.js");
 
 const {
-  joinVoiceChannel,
-  getVoiceConnection
+  joinVoiceChannel
 } = require("@discordjs/voice");
 
 const commands = require("./commands");
+const { activateJail, releaseAll } = require("./jail");
+const { listen } = require("./listen");
 
 const client = new Client({
   intents: [
@@ -22,8 +18,6 @@ const client = new Client({
     GatewayIntentBits.GuildMembers
   ]
 });
-
-const jailTimers = new Map();
 
 // Add the slash commands to a server, so no manual step is needed.
 async function registerCommands(guild) {
@@ -42,50 +36,6 @@ client.once("ready", async () => {
 
 client.on("guildCreate", registerCommands);
 
-// Temporary restriction: mute everyone in the voice channel.
-// This does not remove roles or change server-wide permissions.
-async function activateJail(channel) {
-  if (jailTimers.has(channel.id)) return;
-
-  const members = [...channel.members.values()]
-    .filter(member => !member.user.bot);
-
-  const changed = [];
-
-  for (const member of members) {
-    if (member.voice.serverMute) continue;
-
-    try {
-      await member.voice.setMute(true, "PTT Jail activated");
-      changed.push(member.id);
-    } catch (error) {
-      console.error("Could not mute", member.id, error.message);
-    }
-  }
-
-  console.log("PTT Jail activated!");
-
-  const timer = setTimeout(async () => {
-    for (const id of changed) {
-      const member = await channel.guild.members.fetch(id)
-        .catch(() => null);
-
-      if (!member || !member.voice.channelId) continue;
-
-      try {
-        await member.voice.setMute(false, "PTT Jail released");
-      } catch (error) {
-        console.error(error.message);
-      }
-    }
-
-    jailTimers.delete(channel.id);
-    console.log("PTT Jail released!");
-  }, 30000);
-
-  jailTimers.set(channel.id, timer);
-}
-
 client.on("interactionCreate", async interaction => {
   if (!interaction.isChatInputCommand()) return;
 
@@ -99,7 +49,7 @@ client.on("interactionCreate", async interaction => {
       });
     }
 
-    joinVoiceChannel({
+    const connection = joinVoiceChannel({
       channelId: channel.id,
       guildId: channel.guild.id,
       adapterCreator: channel.guild.voiceAdapterCreator,
@@ -107,7 +57,20 @@ client.on("interactionCreate", async interaction => {
       selfMute: false
     });
 
-    await interaction.reply("PTT Jail joined your voice channel!");
+    connection.on("error", error => console.error("Voice error:", error.message));
+
+    listen(connection, async userId => {
+      // The bot may have been moved since /join, so look the channel up now.
+      const current = channel.guild.channels.cache.get(connection.joinConfig.channelId);
+      if (!current) return;
+
+      console.log(`Jail phrase heard from ${userId}`);
+      current.send("Push to talk jail! Roles are gone for 30 seconds.")
+        .catch(error => console.error("Could not announce:", error.message));
+      await activateJail(current);
+    });
+
+    await interaction.reply("PTT Jail joined and is listening. Say \"mods push to talk jail\".");
   }
 
   if (interaction.commandName === "jailtest") {
@@ -123,6 +86,13 @@ client.on("interactionCreate", async interaction => {
     await interaction.reply("Testing PTT Jail for 30 seconds!");
     await activateJail(channel);
   }
+});
+
+// Give roles back before a restart or redeploy stops the bot.
+process.once("SIGTERM", async () => {
+  await releaseAll();
+  await client.destroy();
+  process.exit(0);
 });
 
 client.login(process.env.DISCORD_TOKEN);
