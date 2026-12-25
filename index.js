@@ -1,14 +1,19 @@
 
 require("dotenv").config();
 
-const { Client, GatewayIntentBits } = require("discord.js");
+const {
+  Client,
+  GatewayIntentBits,
+  ChannelType,
+  PermissionFlagsBits
+} = require("discord.js");
 
 const {
   joinVoiceChannel
 } = require("@discordjs/voice");
 
 const commands = require("./commands");
-const { activateJail, releaseAll, releaseMember } = require("./jail");
+const { activateJail, release, releaseAll, releaseMember } = require("./jail");
 const { listen } = require("./listen");
 
 const client = new Client({
@@ -29,13 +34,42 @@ async function registerCommands(guild) {
   }
 }
 
-// Kick every person out of the voice channel. The bot stays to keep listening.
-async function disconnectEveryone(channel) {
-  const people = [...channel.members.values()].filter(m => !m.user.bot);
-  await Promise.all(people.map(member =>
-    member.voice.disconnect()
-      .catch(error => console.error("Could not disconnect", member.id, error.message))
-  ));
+// People being moved right now, so a second "stop" can't strand them.
+const bouncing = new Set();
+
+// Move someone to a random other voice channel and straight back.
+async function bounce(channel, userId) {
+  const member = channel.members.get(userId);
+  if (!member || bouncing.has(userId)) return;
+
+  const { guild } = channel;
+  const needed = [
+    PermissionFlagsBits.ViewChannel,
+    PermissionFlagsBits.Connect,
+    PermissionFlagsBits.MoveMembers
+  ];
+  const others = [...guild.channels.cache.values()].filter(other =>
+    other.type === ChannelType.GuildVoice &&
+    other.id !== channel.id &&
+    other.id !== guild.afkChannelId &&
+    other.permissionsFor(guild.members.me).has(needed) &&
+    other.permissionsFor(member).has(PermissionFlagsBits.Connect)
+  );
+  if (others.length === 0) {
+    console.log("No other voice channel to move to");
+    return;
+  }
+
+  bouncing.add(userId);
+  try {
+    await member.voice.setChannel(others[Math.floor(Math.random() * others.length)]);
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    await member.voice.setChannel(channel);
+  } catch (error) {
+    console.error("Could not move", userId, error.message);
+  } finally {
+    bouncing.delete(userId);
+  }
 }
 
 client.once("ready", async () => {
@@ -75,10 +109,15 @@ client.on("interactionCreate", async interaction => {
 
       if (keyword === "STOP") {
         console.log(`Stop heard from ${userId}`);
-        await Promise.all([
-          disconnectEveryone(current),
-          releaseMember(current.guild.id, userId)
-        ]);
+        // Roles first, so they are back before the reconnect.
+        await releaseMember(current.guild.id, userId);
+        await bounce(current, userId);
+        return;
+      }
+
+      if (keyword === "SORRY") {
+        console.log(`Sorry heard from ${userId}`);
+        await release(current.guild.id);
         return;
       }
 
