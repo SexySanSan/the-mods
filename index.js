@@ -10,7 +10,9 @@ const {
 
 const {
   joinVoiceChannel,
-  getVoiceConnection
+  getVoiceConnection,
+  entersState,
+  VoiceConnectionStatus
 } = require("@discordjs/voice");
 
 const commands = require("./commands");
@@ -37,20 +39,6 @@ async function registerCommands(guild) {
 
 // People being moved right now, so a second "stop" can't strand them.
 const bouncing = new Set();
-
-// Leave the call once only bots are left in it.
-function leaveIfEmpty(guild) {
-  // Someone being bounced is only gone for a second.
-  if (bouncing.size > 0) return;
-
-  const connection = getVoiceConnection(guild.id);
-  const channel = guild.members.me?.voice.channel;
-  if (!connection || !channel) return;
-  if (channel.members.some(member => !member.user.bot)) return;
-
-  console.log(`Leaving ${channel.name}, nobody is left`);
-  connection.destroy();
-}
 
 // Move someone to a random other voice channel and straight back.
 async function bounce(channel, userId) {
@@ -84,19 +72,151 @@ async function bounce(channel, userId) {
     console.error("Could not move", userId, error.message);
   } finally {
     bouncing.delete(userId);
-    // In case everyone else left while they were away.
-    leaveIfEmpty(guild);
+  }
+}
+
+const wired = new WeakSet();
+
+// Join (or move to) a voice channel and start listening.
+function connect(channel) {
+  const connection = joinVoiceChannel({
+    channelId: channel.id,
+    guildId: channel.guild.id,
+    adapterCreator: channel.guild.voiceAdapterCreator,
+    selfDeaf: false,
+    selfMute: false
+  });
+
+  // Moving reuses the connection, so only set it up once.
+  if (wired.has(connection)) return;
+  wired.add(connection);
+
+  connection.on("error", error => console.error("Voice error:", error.message));
+
+  // Tell a move apart from being disconnected, so it can join again later.
+  connection.on(VoiceConnectionStatus.Disconnected, async () => {
+    try {
+      await Promise.race([
+        entersState(connection, VoiceConnectionStatus.Signalling, 5000),
+        entersState(connection, VoiceConnectionStatus.Connecting, 5000)
+      ]);
+    } catch {
+      if (connection.state.status !== VoiceConnectionStatus.Destroyed) connection.destroy();
+    }
+  });
+
+  listen(connection, async (userId, keyword) => {
+    // The bot may have been moved since /join, so look the channel up now.
+    const current = channel.guild.channels.cache.get(connection.joinConfig.channelId);
+    if (!current) return;
+
+    if (keyword === "STOP") {
+      console.log(`Stop heard from ${userId}`);
+      await releaseMember(current.guild.id, userId);
+      // Everyone but the speaker (and bots) gets moved out and back.
+      const others = [...current.members.values()].filter(m => !m.user.bot && m.id !== userId);
+      await Promise.all(others.map(m => bounce(current, m.id)));
+      return;
+    }
+
+    if (keyword === "JOB") {
+      console.log(`Banned word heard from ${userId}`);
+      const member = current.members.get(userId);
+      if (!member) return;
+      await current.send(`<@${userId}> that word is banned`)
+        .catch(error => console.error("Could not announce:", error.message));
+      await member.voice.disconnect("Said a banned word");
+      return;
+    }
+
+    if (keyword === "SORRY") {
+      console.log(`Sorry heard from ${userId}`);
+      await release(current.guild.id);
+      return;
+    }
+
+    console.log(`Jail phrase heard from ${userId}`);
+    // Whoever said the trigger word stays free.
+    const jailed = await activateJail(current, userId);
+    if (jailed === 0) return;
+
+    const people = jailed === 1 ? "1 person is" : `${jailed} people are`;
+    await current.send(`Push to talk jail! ${people} in push to talk for 30 seconds. <@${userId}> is exempt.`)
+      .catch(error => console.error("Could not announce:", error.message));
+  });
+}
+
+const EMPTY_MS = 60000;
+
+// Servers where the bot's channel is empty and it's waiting to leave.
+const emptyTimers = new Map();
+
+const peopleIn = channel => channel.members.filter(member => !member.user.bot).size;
+
+// The voice channel with the most people, if anyone is in one.
+function busiestChannel(guild) {
+  return [...guild.channels.cache.values()]
+    .filter(channel =>
+      channel.type === ChannelType.GuildVoice &&
+      channel.id !== guild.afkChannelId &&
+      channel.joinable &&
+      peopleIn(channel) > 0
+    )
+    .sort((a, b) => peopleIn(b) - peopleIn(a))[0];
+}
+
+// Join when not in a call, and leave once the call has been empty for a minute.
+function updateVoice(guild) {
+  if (!getVoiceConnection(guild.id)) {
+    clearTimeout(emptyTimers.get(guild.id));
+    emptyTimers.delete(guild.id);
+
+    const target = busiestChannel(guild);
+    if (target) {
+      console.log(`Joining ${target.name}`);
+      connect(target);
+    }
+    return;
+  }
+
+  const channel = guild.members.me?.voice.channel;
+  if (!channel) return;
+
+  if (peopleIn(channel) > 0) {
+    clearTimeout(emptyTimers.get(guild.id));
+    emptyTimers.delete(guild.id);
+  } else if (!emptyTimers.has(guild.id)) {
+    emptyTimers.set(guild.id, setTimeout(() => leaveEmpty(guild), EMPTY_MS));
+  }
+}
+
+function leaveEmpty(guild) {
+  emptyTimers.delete(guild.id);
+
+  const connection = getVoiceConnection(guild.id);
+  const channel = guild.members.me?.voice.channel;
+  if (!connection || !channel || peopleIn(channel) > 0) return;
+
+  // Go straight to another call if there is one.
+  const target = busiestChannel(guild);
+  if (target) {
+    console.log(`Moving from empty ${channel.name} to ${target.name}`);
+    connect(target);
+  } else {
+    console.log(`Leaving ${channel.name}, empty for a minute`);
+    connection.destroy();
   }
 }
 
 client.once("ready", async () => {
   console.log(`PTT Jail online as ${client.user.tag}`);
+  client.guilds.cache.forEach(updateVoice);
   await Promise.all(client.guilds.cache.map(registerCommands));
 });
 
 client.on("guildCreate", registerCommands);
 
-client.on("voiceStateUpdate", (oldState, newState) => leaveIfEmpty(newState.guild));
+client.on("voiceStateUpdate", (oldState, newState) => updateVoice(newState.guild));
 
 client.on("interactionCreate", async interaction => {
   if (!interaction.isChatInputCommand()) return;
@@ -111,55 +231,7 @@ client.on("interactionCreate", async interaction => {
       });
     }
 
-    const connection = joinVoiceChannel({
-      channelId: channel.id,
-      guildId: channel.guild.id,
-      adapterCreator: channel.guild.voiceAdapterCreator,
-      selfDeaf: false,
-      selfMute: false
-    });
-
-    connection.on("error", error => console.error("Voice error:", error.message));
-
-    listen(connection, async (userId, keyword) => {
-      // The bot may have been moved since /join, so look the channel up now.
-      const current = channel.guild.channels.cache.get(connection.joinConfig.channelId);
-      if (!current) return;
-
-      if (keyword === "STOP") {
-        console.log(`Stop heard from ${userId}`);
-        await releaseMember(current.guild.id, userId);
-        // Everyone but the speaker (and bots) gets moved out and back.
-        const others = [...current.members.values()].filter(m => !m.user.bot && m.id !== userId);
-        await Promise.all(others.map(m => bounce(current, m.id)));
-        return;
-      }
-
-      if (keyword === "JOB") {
-        console.log(`Banned word heard from ${userId}`);
-        const member = current.members.get(userId);
-        if (!member) return;
-        await current.send(`<@${userId}> that word is banned`)
-          .catch(error => console.error("Could not announce:", error.message));
-        await member.voice.disconnect("Said a banned word");
-        return;
-      }
-
-      if (keyword === "SORRY") {
-        console.log(`Sorry heard from ${userId}`);
-        await release(current.guild.id);
-        return;
-      }
-
-      console.log(`Jail phrase heard from ${userId}`);
-      // Whoever said the trigger word stays free.
-      const jailed = await activateJail(current, userId);
-      if (jailed === 0) return;
-
-      const people = jailed === 1 ? "1 person is" : `${jailed} people are`;
-      await current.send(`Push to talk jail! ${people} in push to talk for 30 seconds. <@${userId}> is exempt.`)
-        .catch(error => console.error("Could not announce:", error.message));
-    });
+    connect(channel);
 
     await interaction.reply("PTT Jail joined and is listening. Say \"admin\" to put everyone else in push to talk.");
   }
