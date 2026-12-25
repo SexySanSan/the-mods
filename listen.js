@@ -1,52 +1,68 @@
 // Listen to a voice call and report when someone says the jail phrase.
+// Speech is recognised on this machine, so no audio leaves the bot.
+const path = require("path");
 const { EndBehaviorType } = require("@discordjs/voice");
 const prism = require("prism-media");
-const OpenAI = require("openai");
+const sherpa = require("sherpa-onnx-node");
 
-// Audio from Discord is 48 kHz stereo 16-bit.
-const BYTES_PER_SECOND = 48000 * 2 * 2;
-const MIN_BYTES = BYTES_PER_SECOND * 0.8;
-const MAX_BYTES = BYTES_PER_SECOND * 8;
-const OVERLAP_BYTES = BYTES_PER_SECOND * 3;
+const model = file => path.join(__dirname, "model", file);
 
-const openai = process.env.OPENAI_API_KEY ? new OpenAI() : null;
+const spotter = new sherpa.KeywordSpotter({
+  featConfig: { sampleRate: 16000, featureDim: 80 },
+  modelConfig: {
+    transducer: {
+      encoder: model("encoder.onnx"),
+      decoder: model("decoder.onnx"),
+      joiner: model("joiner.onnx")
+    },
+    tokens: model("tokens.txt"),
+    numThreads: 1
+  },
+  keywordsFile: model("keywords.txt"),
+  // Raise the threshold if it triggers by accident, lower it if it misses.
+  keywordsScore: 1.5,
+  keywordsThreshold: 0.25
+});
+
 const listening = new WeakSet();
 
-function isJailPhrase(text) {
-  const words = text.toLowerCase().replace(/['’]/g, "").replace(/[^a-z]+/g, " ");
-  return /\bmods? push to talk jail\b/.test(words);
+// Discord sends 48 kHz stereo 16-bit; the model wants 16 kHz mono floats.
+function toModelAudio(pcm) {
+  const out = new Float32Array(Math.floor(pcm.length / 12));
+  for (let i = 0; i < out.length; i++) {
+    let sum = 0;
+    for (let j = 0; j < 6; j++) sum += pcm.readInt16LE(i * 12 + j * 2);
+    out[i] = sum / 6 / 32768;
+  }
+  return out;
 }
 
-function toWav(pcm) {
-  const header = Buffer.alloc(44);
-  header.write("RIFF", 0);
-  header.writeUInt32LE(36 + pcm.length, 4);
-  header.write("WAVEfmt ", 8);
-  header.writeUInt32LE(16, 16);
-  header.writeUInt16LE(1, 20); // PCM
-  header.writeUInt16LE(2, 22); // channels
-  header.writeUInt32LE(48000, 24);
-  header.writeUInt32LE(BYTES_PER_SECOND, 28);
-  header.writeUInt16LE(4, 32);
-  header.writeUInt16LE(16, 34);
-  header.write("data", 36);
-  header.writeUInt32LE(pcm.length, 40);
-  return Buffer.concat([header, pcm]);
+// Feed one stretch of speech in as it arrives; returns a function per chunk.
+function phraseDetector(onPhrase) {
+  const stream = spotter.createStream();
+  let heard = false;
+
+  const accept = samples => {
+    stream.acceptWaveform({ sampleRate: 16000, samples });
+    while (spotter.isReady(stream)) {
+      spotter.decode(stream);
+      if (spotter.getResult(stream).keyword) {
+        spotter.reset(stream);
+        if (!heard) onPhrase();
+        heard = true;
+      }
+    }
+  };
+
+  accept(new Float32Array(8000)); // half a second of lead-in silence
+  return {
+    write: pcm => accept(toModelAudio(pcm)),
+    end: () => accept(new Float32Array(16000)) // flush the last word
+  };
 }
 
-async function transcribe(pcm) {
-  const result = await openai.audio.transcriptions.create({
-    file: await OpenAI.toFile(toWav(pcm), "speech.wav"),
-    model: "gpt-4o-mini-transcribe",
-    language: "en"
-  });
-  return result.text;
-}
-
-// Returns false when there is no OpenAI key, so nothing can be heard.
 function listen(connection, onPhrase) {
-  if (!openai) return false;
-  if (listening.has(connection)) return true;
+  if (listening.has(connection)) return;
   listening.add(connection);
 
   const { receiver } = connection;
@@ -58,30 +74,13 @@ function listen(connection, onPhrase) {
       end: { behavior: EndBehaviorType.AfterSilence, duration: 800 }
     });
     const decoder = new prism.opus.Decoder({ rate: 48000, channels: 2, frameSize: 960 });
-    let chunks = [];
-    let size = 0;
-
-    const check = async pcm => {
-      if (pcm.length < MIN_BYTES) return;
-      try {
-        if (isJailPhrase(await transcribe(pcm))) await onPhrase(userId);
-      } catch (error) {
-        console.error("Could not check speech:", error.message);
-      }
-    };
-
-    decoder.on("data", chunk => {
-      chunks.push(chunk);
-      size += chunk.length;
-      // Long speech is checked in pieces that overlap, so the phrase isn't cut.
-      if (size >= MAX_BYTES) {
-        const pcm = Buffer.concat(chunks);
-        check(pcm);
-        chunks = [pcm.subarray(pcm.length - OVERLAP_BYTES)];
-        size = OVERLAP_BYTES;
-      }
+    const detector = phraseDetector(() => {
+      Promise.resolve(onPhrase(userId))
+        .catch(error => console.error("Jail failed:", error.message));
     });
-    decoder.on("end", () => check(Buffer.concat(chunks)));
+
+    decoder.on("data", detector.write);
+    decoder.on("end", detector.end);
 
     const fail = error => {
       console.error("Voice receive error:", error.message);
@@ -92,8 +91,6 @@ function listen(connection, onPhrase) {
     decoder.on("error", fail);
     opus.pipe(decoder);
   });
-
-  return true;
 }
 
-module.exports = { listen, isJailPhrase };
+module.exports = { listen };

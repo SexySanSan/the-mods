@@ -59,7 +59,7 @@ client.on("interactionCreate", async interaction => {
 
     connection.on("error", error => console.error("Voice error:", error.message));
 
-    const hearing = listen(connection, async userId => {
+    listen(connection, async userId => {
       // The bot may have been moved since /join, so look the channel up now.
       const current = channel.guild.channels.cache.get(connection.joinConfig.channelId);
       if (!current) return;
@@ -70,9 +70,7 @@ client.on("interactionCreate", async interaction => {
       await activateJail(current);
     });
 
-    await interaction.reply(hearing
-      ? "PTT Jail joined and is listening. Say \"mods push to talk jail\"."
-      : "PTT Jail joined, but can't listen: OPENAI_API_KEY is not set.");
+    await interaction.reply("PTT Jail joined and is listening. Say \"mods push to talk jail\".");
   }
 
   if (interaction.commandName === "jailtest") {
