@@ -65,19 +65,25 @@ async function releaseMember(guildId, memberId) {
   await restore(jail, memberId);
 }
 
-async function release(guildId) {
+// Give everyone their roles back and end the jail.
+function release(guildId) {
   const jail = active.get(guildId);
   if (!jail) return;
+  // The timer and "sorry" can both ask, so only release once.
+  return jail.releasing ??= finish(jail);
+}
+
+async function finish(jail) {
   clearTimeout(jail.timer);
   jail.cancelled = true;
   await jail.removing;
 
   await Promise.all([...jail.taken.keys()].map(memberId => restore(jail, memberId)));
 
-  active.delete(guildId);
+  active.delete(jail.guild.id);
   console.log("PTT Jail released!");
 }
 
 const releaseAll = () => Promise.all([...active.keys()].map(release));
 
-module.exports = { activateJail, releaseAll, releaseMember };
+module.exports = { activateJail, release, releaseAll, releaseMember };
