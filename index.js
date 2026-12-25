@@ -70,7 +70,7 @@ client.on("interactionCreate", async interaction => {
       await activateJail(current);
     });
 
-    await interaction.reply("PTT Jail joined and is listening. Say \"mods push to talk jail\".");
+    await interaction.reply("PTT Jail joined and is listening. Say \"mods\".");
   }
 
   if (interaction.commandName === "jailtest") {
