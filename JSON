@@ -1,0 +1,4 @@
+"scripts": {
+  "deploy-commands": "node deploy-commands.js",
+  "start": "node index.js"
+}
