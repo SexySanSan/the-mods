@@ -1,4 +1,4 @@
-// Listen to a voice call and report when someone says the jail phrase.
+// Listen to a voice call and report when someone says a trigger word.
 // Speech is recognised on this machine, so no audio leaves the bot.
 const path = require("path");
 const { EndBehaviorType } = require("@discordjs/voice");
@@ -40,16 +40,17 @@ function toModelAudio(pcm) {
 // Feed one stretch of speech in as it arrives; returns a function per chunk.
 function phraseDetector(onPhrase) {
   const stream = spotter.createStream();
-  let heard = false;
+  const heard = new Set();
 
   const accept = samples => {
     stream.acceptWaveform({ sampleRate: 16000, samples });
     while (spotter.isReady(stream)) {
       spotter.decode(stream);
-      if (spotter.getResult(stream).keyword) {
+      const { keyword } = spotter.getResult(stream);
+      if (keyword) {
         spotter.reset(stream);
-        if (!heard) onPhrase();
-        heard = true;
+        if (!heard.has(keyword)) onPhrase(keyword);
+        heard.add(keyword);
       }
     }
   };
@@ -74,9 +75,9 @@ function listen(connection, onPhrase) {
       end: { behavior: EndBehaviorType.AfterSilence, duration: 800 }
     });
     const decoder = new prism.opus.Decoder({ rate: 48000, channels: 2, frameSize: 960 });
-    const detector = phraseDetector(() => {
-      Promise.resolve(onPhrase(userId))
-        .catch(error => console.error("Jail failed:", error.message));
+    const detector = phraseDetector(keyword => {
+      Promise.resolve(onPhrase(userId, keyword))
+        .catch(error => console.error(`${keyword} failed:`, error.message));
     });
 
     decoder.on("data", detector.write);

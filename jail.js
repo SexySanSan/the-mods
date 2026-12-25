@@ -40,6 +40,31 @@ async function activateJail(channel, exemptId) {
   return jailed;
 }
 
+async function restore(jail, memberId) {
+  const ids = jail.taken.get(memberId);
+  if (!ids) return;
+
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const member = await jail.guild.members.fetch(memberId);
+      await member.roles.add(ids, "PTT Jail released");
+      jail.taken.delete(memberId);
+      return;
+    } catch (error) {
+      console.error(`Could not give roles back to ${memberId} (try ${attempt}):`, error.message);
+      await new Promise(resolve => setTimeout(resolve, 2000 * attempt));
+    }
+  }
+}
+
+// Let one person out early. Everyone else stays until the timer ends.
+async function releaseMember(guildId, memberId) {
+  const jail = active.get(guildId);
+  if (!jail) return;
+  await jail.removing;
+  await restore(jail, memberId);
+}
+
 async function release(guildId) {
   const jail = active.get(guildId);
   if (!jail) return;
@@ -47,19 +72,7 @@ async function release(guildId) {
   jail.cancelled = true;
   await jail.removing;
 
-  await Promise.all([...jail.taken].map(async ([memberId, ids]) => {
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      try {
-        const member = await jail.guild.members.fetch(memberId);
-        await member.roles.add(ids, "PTT Jail released");
-        jail.taken.delete(memberId);
-        return;
-      } catch (error) {
-        console.error(`Could not give roles back to ${memberId} (try ${attempt}):`, error.message);
-        await new Promise(resolve => setTimeout(resolve, 2000 * attempt));
-      }
-    }
-  }));
+  await Promise.all([...jail.taken.keys()].map(memberId => restore(jail, memberId)));
 
   active.delete(guildId);
   console.log("PTT Jail released!");
@@ -67,4 +80,4 @@ async function release(guildId) {
 
 const releaseAll = () => Promise.all([...active.keys()].map(release));
 
-module.exports = { activateJail, releaseAll };
+module.exports = { activateJail, releaseAll, releaseMember };

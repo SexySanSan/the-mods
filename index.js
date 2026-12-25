@@ -8,7 +8,7 @@ const {
 } = require("@discordjs/voice");
 
 const commands = require("./commands");
-const { activateJail, releaseAll } = require("./jail");
+const { activateJail, releaseAll, releaseMember } = require("./jail");
 const { listen } = require("./listen");
 
 const client = new Client({
@@ -27,6 +27,15 @@ async function registerCommands(guild) {
   } catch (error) {
     console.error(`Could not register commands in ${guild.name}:`, error.message);
   }
+}
+
+// Kick every person out of the voice channel. The bot stays to keep listening.
+async function disconnectEveryone(channel) {
+  const people = [...channel.members.values()].filter(m => !m.user.bot);
+  await Promise.all(people.map(member =>
+    member.voice.disconnect()
+      .catch(error => console.error("Could not disconnect", member.id, error.message))
+  ));
 }
 
 client.once("ready", async () => {
@@ -59,10 +68,19 @@ client.on("interactionCreate", async interaction => {
 
     connection.on("error", error => console.error("Voice error:", error.message));
 
-    listen(connection, async userId => {
+    listen(connection, async (userId, keyword) => {
       // The bot may have been moved since /join, so look the channel up now.
       const current = channel.guild.channels.cache.get(connection.joinConfig.channelId);
       if (!current) return;
+
+      if (keyword === "STOP") {
+        console.log(`Stop heard from ${userId}`);
+        await Promise.all([
+          disconnectEveryone(current),
+          releaseMember(current.guild.id, userId)
+        ]);
+        return;
+      }
 
       console.log(`Jail phrase heard from ${userId}`);
       // Whoever said the trigger word stays free.
