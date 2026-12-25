@@ -1,17 +1,8 @@
 
 require("dotenv").config();
 
-const { REST, Routes, SlashCommandBuilder } = require("discord.js");
-
-const commands = [
-  new SlashCommandBuilder()
-    .setName("join")
-    .setDescription("Make PTT Jail join your voice channel"),
-
-  new SlashCommandBuilder()
-    .setName("jailtest")
-    .setDescription("Test PTT Jail for 30 seconds")
-].map(command => command.toJSON());
+const { REST, Routes } = require("discord.js");
+const commands = require("./commands");
 
 const rest = new REST({ version: "10" }).setToken(
   process.env.DISCORD_TOKEN

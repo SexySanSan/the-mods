@@ -13,6 +13,8 @@ const {
   getVoiceConnection
 } = require("@discordjs/voice");
 
+const commands = require("./commands");
+
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
@@ -23,9 +25,22 @@ const client = new Client({
 
 const jailTimers = new Map();
 
-client.once("ready", () => {
+// Add the slash commands to a server, so no manual step is needed.
+async function registerCommands(guild) {
+  try {
+    await guild.commands.set(commands);
+    console.log(`Slash commands registered in ${guild.name}`);
+  } catch (error) {
+    console.error(`Could not register commands in ${guild.name}:`, error.message);
+  }
+}
+
+client.once("ready", async () => {
   console.log(`PTT Jail online as ${client.user.tag}`);
+  await Promise.all(client.guilds.cache.map(registerCommands));
 });
+
+client.on("guildCreate", registerCommands);
 
 // Temporary restriction: mute everyone in the voice channel.
 // This does not remove roles or change server-wide permissions.
