@@ -9,7 +9,8 @@ const {
 } = require("discord.js");
 
 const {
-  joinVoiceChannel
+  joinVoiceChannel,
+  getVoiceConnection
 } = require("@discordjs/voice");
 
 const commands = require("./commands");
@@ -36,6 +37,20 @@ async function registerCommands(guild) {
 
 // People being moved right now, so a second "stop" can't strand them.
 const bouncing = new Set();
+
+// Leave the call once only bots are left in it.
+function leaveIfEmpty(guild) {
+  // Someone being bounced is only gone for a second.
+  if (bouncing.size > 0) return;
+
+  const connection = getVoiceConnection(guild.id);
+  const channel = guild.members.me?.voice.channel;
+  if (!connection || !channel) return;
+  if (channel.members.some(member => !member.user.bot)) return;
+
+  console.log(`Leaving ${channel.name}, nobody is left`);
+  connection.destroy();
+}
 
 // Move someone to a random other voice channel and straight back.
 async function bounce(channel, userId) {
@@ -69,6 +84,8 @@ async function bounce(channel, userId) {
     console.error("Could not move", userId, error.message);
   } finally {
     bouncing.delete(userId);
+    // In case everyone else left while they were away.
+    leaveIfEmpty(guild);
   }
 }
 
@@ -78,6 +95,8 @@ client.once("ready", async () => {
 });
 
 client.on("guildCreate", registerCommands);
+
+client.on("voiceStateUpdate", (oldState, newState) => leaveIfEmpty(newState.guild));
 
 client.on("interactionCreate", async interaction => {
   if (!interaction.isChatInputCommand()) return;
