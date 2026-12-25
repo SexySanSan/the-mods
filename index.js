@@ -109,9 +109,10 @@ client.on("interactionCreate", async interaction => {
 
       if (keyword === "STOP") {
         console.log(`Stop heard from ${userId}`);
-        // Roles first, so they are back before the reconnect.
         await releaseMember(current.guild.id, userId);
-        await bounce(current, userId);
+        // Everyone but the speaker (and bots) gets moved out and back.
+        const others = [...current.members.values()].filter(m => !m.user.bot && m.id !== userId);
+        await Promise.all(others.map(m => bounce(current, m.id)));
         return;
       }
 
