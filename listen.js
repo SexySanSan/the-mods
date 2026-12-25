@@ -20,7 +20,7 @@ const spotter = new sherpa.KeywordSpotter({
   },
   keywordsFile: model("keywords.txt"),
   // Raise the threshold if it triggers by accident, lower it if it misses.
-  keywordsScore: 1.5,
+  keywordsScore: 1.0,
   keywordsThreshold: 0.25
 });
 

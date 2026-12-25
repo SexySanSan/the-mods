@@ -5,7 +5,7 @@ From k2-fsa/sherpa-onnx, `sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01`
 
 `keywords.txt` is the phrase split into the model's word pieces. To change it:
 
-    echo "MODS @JAIL" > raw.txt
+    echo "ADMIN @JAIL" > raw.txt
     sherpa-onnx-cli text2token --tokens tokens.txt --tokens-type bpe \
       --bpe-model bpe.model raw.txt keywords.txt
 

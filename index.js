@@ -65,12 +65,16 @@ client.on("interactionCreate", async interaction => {
       if (!current) return;
 
       console.log(`Jail phrase heard from ${userId}`);
-      current.send("Push to talk jail! Roles are gone for 30 seconds.")
+      // Whoever said the trigger word stays free.
+      const jailed = await activateJail(current, userId);
+      if (jailed === 0) return;
+
+      const people = jailed === 1 ? "1 person is" : `${jailed} people are`;
+      await current.send(`Push to talk jail! ${people} in push to talk for 30 seconds. <@${userId}> is exempt.`)
         .catch(error => console.error("Could not announce:", error.message));
-      await activateJail(current);
     });
 
-    await interaction.reply("PTT Jail joined and is listening. Say \"mods\".");
+    await interaction.reply("PTT Jail joined and is listening. Say \"admin\" to put everyone else in push to talk.");
   }
 
   if (interaction.commandName === "jailtest") {
@@ -84,7 +88,7 @@ client.on("interactionCreate", async interaction => {
     }
 
     await interaction.reply("Testing PTT Jail for 30 seconds!");
-    await activateJail(channel);
+    await activateJail(channel, interaction.user.id);
   }
 });
 
