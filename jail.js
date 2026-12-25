@@ -4,15 +4,17 @@ const JAIL_MS = 30000;
 // One entry per server, so a second trigger can't overlap a running jail.
 const active = new Map();
 
-async function activateJail(channel) {
+// Returns how many people had roles taken away.
+async function activateJail(channel, exemptId) {
   const guild = channel.guild;
-  if (active.has(guild.id)) return false;
+  if (active.has(guild.id)) return 0;
 
   const jail = { guild, taken: new Map(), timer: null, cancelled: false };
   active.set(guild.id, jail);
 
-  const members = [...channel.members.values()].filter(m => !m.user.bot);
+  const members = [...channel.members.values()].filter(m => !m.user.bot && m.id !== exemptId);
 
+  let jailed = 0;
   jail.removing = Promise.all(members.map(async member => {
     // Discord only lets a bot manage roles below its own. @everyone and
     // integration roles (like Server Booster) can't be removed at all.
@@ -26,6 +28,7 @@ async function activateJail(channel) {
     jail.taken.set(member.id, ids);
     try {
       await member.roles.remove(ids, "PTT Jail activated");
+      jailed++;
     } catch (error) {
       console.error("Could not take roles from", member.id, error.message);
     }
@@ -34,7 +37,7 @@ async function activateJail(channel) {
   await jail.removing;
   console.log("PTT Jail activated!");
   if (!jail.cancelled) jail.timer = setTimeout(() => release(guild.id), JAIL_MS);
-  return true;
+  return jailed;
 }
 
 async function release(guildId) {
