@@ -1,4 +1,4 @@
-const { SlashCommandBuilder } = require("discord.js");
+const { SlashCommandBuilder, PermissionFlagsBits } = require("discord.js");
 
 module.exports = [
   new SlashCommandBuilder()
@@ -8,4 +8,5 @@ module.exports = [
   new SlashCommandBuilder()
     .setName("jailtest")
     .setDescription("Test PTT Jail for 30 seconds")
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles)
 ].map(command => command.toJSON());

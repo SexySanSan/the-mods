@@ -1,0 +1,67 @@
+// Push to talk jail: take away roles for 30 seconds, then give them back.
+const JAIL_MS = 30000;
+
+// One entry per server, so a second trigger can't overlap a running jail.
+const active = new Map();
+
+async function activateJail(channel) {
+  const guild = channel.guild;
+  if (active.has(guild.id)) return false;
+
+  const jail = { guild, taken: new Map(), timer: null, cancelled: false };
+  active.set(guild.id, jail);
+
+  const members = [...channel.members.values()].filter(m => !m.user.bot);
+
+  jail.removing = Promise.all(members.map(async member => {
+    // Discord only lets a bot manage roles below its own. @everyone and
+    // integration roles (like Server Booster) can't be removed at all.
+    const ids = member.roles.cache
+      .filter(role => role.id !== guild.id && !role.managed && role.editable)
+      .map(role => role.id);
+    if (ids.length === 0) return;
+
+    // Logged so roles can be restored by hand if the bot dies mid-jail.
+    console.log(`Taking roles from ${member.id}: ${ids.join(",")}`);
+    jail.taken.set(member.id, ids);
+    try {
+      await member.roles.remove(ids, "PTT Jail activated");
+    } catch (error) {
+      console.error("Could not take roles from", member.id, error.message);
+    }
+  }));
+
+  await jail.removing;
+  console.log("PTT Jail activated!");
+  if (!jail.cancelled) jail.timer = setTimeout(() => release(guild.id), JAIL_MS);
+  return true;
+}
+
+async function release(guildId) {
+  const jail = active.get(guildId);
+  if (!jail) return;
+  clearTimeout(jail.timer);
+  jail.cancelled = true;
+  await jail.removing;
+
+  await Promise.all([...jail.taken].map(async ([memberId, ids]) => {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        const member = await jail.guild.members.fetch(memberId);
+        await member.roles.add(ids, "PTT Jail released");
+        jail.taken.delete(memberId);
+        return;
+      } catch (error) {
+        console.error(`Could not give roles back to ${memberId} (try ${attempt}):`, error.message);
+        await new Promise(resolve => setTimeout(resolve, 2000 * attempt));
+      }
+    }
+  }));
+
+  active.delete(guildId);
+  console.log("PTT Jail released!");
+}
+
+const releaseAll = () => Promise.all([...active.keys()].map(release));
+
+module.exports = { activateJail, releaseAll };
