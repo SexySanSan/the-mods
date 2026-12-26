@@ -1,4 +1,4 @@
-// "candy" switches immunity on and off, and only for this one person
+// "bot" switches immunity on and off, and only for this one person
 // (sexysansan09). While it's on, the bot leaves them alone.
 const OWNER_ID = "1155064572638679113";
 
