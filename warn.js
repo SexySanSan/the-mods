@@ -1,5 +1,5 @@
 // Send someone the warning in a private message, at most once a day.
-const WARNING = "i know where you live, be careful.";
+const WARNING = "grr";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // People being messaged right now, so two quick triggers can't send two.
