@@ -20,7 +20,7 @@ const { isImmune, toggleImmune, tellImmune, restoreImmune } = require("./immune"
 const { activateJail, release, releaseAll, releaseMember } = require("./jail");
 const { listen } = require("./listen");
 const { playSong } = require("./song");
-const { warn } = require("./warn");
+const { donnie } = require("./donnie");
 
 const client = new Client({
   intents: [
@@ -147,10 +147,9 @@ function connect(channel) {
       return;
     }
 
-    if (keyword === "GANG") {
-      console.log(`Gang heard from ${userId}`);
-      const member = current.members.get(userId);
-      if (member && !isImmune(userId)) await warn(member);
+    if (keyword === "DONNIE") {
+      console.log(`Donnie heard from ${userId}`);
+      await donnie(client);
       return;
     }
 
