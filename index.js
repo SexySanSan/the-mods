@@ -16,11 +16,11 @@ const {
 } = require("@discordjs/voice");
 
 const commands = require("./commands");
-const { isImmune, toggleImmune, tellImmune, restoreImmune } = require("./immune");
+const { OWNER_ID, isImmune, toggleImmune, tellImmune, restoreImmune } = require("./immune");
 const { activateJail, release, releaseAll, releaseMember } = require("./jail");
 const { listen } = require("./listen");
 const { playSong } = require("./song");
-const { haunt } = require("./scary");
+const { haunt, sayScary } = require("./scary");
 const { donnie } = require("./donnie");
 
 const client = new Client({
@@ -280,6 +280,24 @@ client.on("interactionCreate", async interaction => {
     connect(channel);
 
     await interaction.reply("PTT Jail joined and is listening. Say \"admin\" to put everyone else in push to talk.");
+  }
+
+  // Only sexysansan09 can use this. The replies are private.
+  if (interaction.commandName === "speak") {
+    const reply = content => interaction.reply({ content, ephemeral: true });
+    if (interaction.user.id !== OWNER_ID) return reply("He doesn't answer to you.");
+
+    // Speak in the call he's already in, or else join yours.
+    let connection = getVoiceConnection(interaction.guildId);
+    if (!connection) {
+      const channel = interaction.member.voice.channel;
+      if (!channel) return reply("Join a voice channel first!");
+      connect(channel);
+      connection = getVoiceConnection(interaction.guildId);
+    }
+
+    sayScary(connection, true);
+    return reply("He speaks.");
   }
 
   if (interaction.commandName === "jailtest") {
