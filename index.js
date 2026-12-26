@@ -118,6 +118,13 @@ function connect(channel) {
     const current = channel.guild.channels.cache.get(connection.joinConfig.channelId);
     if (!current) return;
 
+    // Someone said "the mods", which is his name.
+    if (keyword === "NAME") {
+      console.log(`Name heard from ${userId}`);
+      sayScary(connection, true);
+      return;
+    }
+
     if (keyword === "BOT") {
       console.log(`Bot heard from ${userId}`);
       const on = toggleImmune(userId);
