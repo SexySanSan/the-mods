@@ -1,13 +1,8 @@
 // Play Hava Nagila quietly into the call. The tune is traditional, and it's
 // synthesised here so there's no recording to ship or license.
 const { Readable } = require("stream");
-const {
-  createAudioPlayer,
-  createAudioResource,
-  AudioPlayerStatus,
-  StreamType,
-  VoiceConnectionStatus
-} = require("@discordjs/voice");
+const { createAudioResource, StreamType } = require("@discordjs/voice");
+const { play } = require("./player");
 
 // Share of full volume. Low, so people can talk over it.
 const VOLUME = 0.03;
@@ -95,21 +90,9 @@ function* frames() {
   for (let at = 0; at < audio.length; at += 3840) yield audio.subarray(at, at + 3840);
 }
 
-const players = new WeakMap();
-
-// Start the song, unless it's already playing on this connection.
+// Start the song, unless something is already playing on this connection.
 function playSong(connection) {
-  let player = players.get(connection);
-  if (!player) {
-    player = createAudioPlayer();
-    player.on("error", error => console.error("Could not play the song:", error.message));
-    connection.subscribe(player);
-    connection.once(VoiceConnectionStatus.Destroyed, () => player.stop(true));
-    players.set(connection, player);
-  }
-  if (player.state.status !== AudioPlayerStatus.Idle) return;
-
-  player.play(createAudioResource(Readable.from(frames()), { inputType: StreamType.Raw }));
+  play(connection, () => createAudioResource(Readable.from(frames()), { inputType: StreamType.Raw }));
 }
 
 module.exports = { playSong };
