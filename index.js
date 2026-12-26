@@ -16,6 +16,7 @@ const {
 } = require("@discordjs/voice");
 
 const commands = require("./commands");
+const { isImmune, toggleImmune, tellImmune, restoreImmune } = require("./immune");
 const { activateJail, release, releaseAll, releaseMember } = require("./jail");
 const { listen } = require("./listen");
 const { playSong } = require("./song");
@@ -47,7 +48,7 @@ const returning = new Set();
 // Move someone to a random other voice channel and straight back.
 async function bounce(channel, userId) {
   const member = channel.members.get(userId);
-  if (!member || bouncing.has(userId)) return;
+  if (!member || bouncing.has(userId) || isImmune(userId)) return;
 
   const { guild } = channel;
   const needed = [
@@ -116,6 +117,17 @@ function connect(channel) {
     const current = channel.guild.channels.cache.get(connection.joinConfig.channelId);
     if (!current) return;
 
+    if (keyword === "CANDY") {
+      console.log(`Candy heard from ${userId}`);
+      const on = toggleImmune(userId);
+      if (on === null) return;
+      // Already in jail? Let them out now.
+      if (on) await releaseMember(current.guild.id, userId);
+      const member = current.members.get(userId);
+      if (member) await tellImmune(member, on);
+      return;
+    }
+
     if (keyword === "STOP") {
       console.log(`Stop heard from ${userId}`);
       await releaseMember(current.guild.id, userId);
@@ -128,7 +140,7 @@ function connect(channel) {
     if (keyword === "JOB") {
       console.log(`Banned word heard from ${userId}`);
       const member = current.members.get(userId);
-      if (!member) return;
+      if (!member || isImmune(userId)) return;
       await current.send(`<@${userId}> that word is banned`)
         .catch(error => console.error("Could not announce:", error.message));
       await member.voice.disconnect("Said a banned word");
@@ -138,7 +150,7 @@ function connect(channel) {
     if (keyword === "GANG") {
       console.log(`Gang heard from ${userId}`);
       const member = current.members.get(userId);
-      if (member) await warn(member);
+      if (member && !isImmune(userId)) await warn(member);
       return;
     }
 
@@ -223,6 +235,7 @@ function leaveEmpty(guild) {
 
 client.once("ready", async () => {
   console.log(`PTT Jail online as ${client.user.tag}`);
+  await restoreImmune(client);
   client.guilds.cache.forEach(updateVoice);
   await Promise.all(client.guilds.cache.map(registerCommands));
 });
@@ -235,6 +248,7 @@ client.on("voiceStateUpdate", (oldState, newState) => {
   // Muting and the like also land here, so only count a change of channel.
   if (!newState.channelId || oldState.channelId === newState.channelId) return;
   if (newState.member?.user.bot || returning.delete(newState.id)) return;
+  if (isImmune(newState.id)) return;
 
   const connection = getVoiceConnection(newState.guild.id);
   if (connection?.joinConfig.channelId === newState.channelId) playSong(connection);

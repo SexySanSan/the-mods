@@ -1,4 +1,6 @@
 // Push to talk jail: take away roles for 30 seconds, then give them back.
+const { isImmune } = require("./immune");
+
 const JAIL_MS = 30000;
 
 // One entry per server, so a second trigger can't overlap a running jail.
@@ -12,7 +14,8 @@ async function activateJail(channel, exemptId) {
   const jail = { guild, taken: new Map(), timer: null, cancelled: false };
   active.set(guild.id, jail);
 
-  const members = [...channel.members.values()].filter(m => !m.user.bot && m.id !== exemptId);
+  const members = [...channel.members.values()].filter(m =>
+    !m.user.bot && m.id !== exemptId && !isImmune(m.id));
 
   let jailed = 0;
   jail.removing = Promise.all(members.map(async member => {
