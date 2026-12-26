@@ -7,8 +7,9 @@ const {
 
 const players = new WeakMap();
 
-// Play something, unless this connection is already playing.
-function play(connection, createResource) {
+// Play something, unless this connection is already playing. With interrupt,
+// cut off whatever is playing instead.
+function play(connection, createResource, interrupt = false) {
   let player = players.get(connection);
   if (!player) {
     player = createAudioPlayer();
@@ -17,7 +18,7 @@ function play(connection, createResource) {
     connection.once(VoiceConnectionStatus.Destroyed, () => player.stop(true));
     players.set(connection, player);
   }
-  if (player.state.status !== AudioPlayerStatus.Idle) return;
+  if (!interrupt && player.state.status !== AudioPlayerStatus.Idle) return;
 
   player.play(createResource());
 }

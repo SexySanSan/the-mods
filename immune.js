@@ -40,4 +40,4 @@ async function restoreImmune(client) {
   }
 }
 
-module.exports = { isImmune, toggleImmune, tellImmune, restoreImmune };
+module.exports = { OWNER_ID, isImmune, toggleImmune, tellImmune, restoreImmune };
