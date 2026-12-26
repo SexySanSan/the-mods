@@ -10,70 +10,82 @@ const {
 } = require("@discordjs/voice");
 
 // Share of full volume. Low, so people can talk over it.
-const VOLUME = 0.06;
-const BEAT_SECONDS = 0.46;
+const VOLUME = 0.03;
+// An eighth note, so the tune runs at 120 beats a minute.
+const EIGHTH_SECONDS = 0.25;
 const RATE = 48000;
 // How long it plays, getting quieter the whole way.
 const SECONDS = 10;
 
-const PITCH = { C: 261.63, D: 293.66, E: 329.63, F: 349.23, "G#": 415.3, A: 440, B: 493.88, "C'": 523.25, "D'": 587.33 };
+const PITCH = {
+  A2: 110, D3: 146.83, E3: 164.81, F3: 174.61, "G#3": 207.65, A3: 220, B3: 246.94, C4: 261.63,
+  D: 293.66, E: 329.63, F: 349.23, "G#": 415.3, A: 440, B: 493.88, "C'": 523.25
+};
 
-// "note:beats", one phrase per line.
-const phrase = text => text.trim().split(/\s+/);
+// "note:eighths", one bar per line.
+const notes = text => text.trim().split(/\s+/).map(note => {
+  const [name, eighths] = note.split(":");
+  return { name, eighths: Number(eighths) };
+});
 
-const VERSE = phrase(`
-  E:1 E:1 G#:.75 F:.25 E:1
-  G#:1 G#:1 B:.75 A:.25 G#:1
-  A:1 A:1 C':.75 B:.25 A:1
-`);
-const NERANENA = phrase(`
-  G#:1 G#:.5 F:.5 E:.5 E:.5 E:1
-  F:1 F:.5 E:.5 D:.5 D:.5 D:1
-  D:.75 F:.25 E:.5 D:.5 G#:.5 F:.5 E:2
-`);
-const URU = phrase(`
-  A:2 A:2
-  A:.5 A:.5 C':.5 B:.5 A:.5 C':.5 B:1
-  B:.5 B:.5 D':.5 C':.5 B:.5 D':.5 C':1
-  C':.5 C':.5 E:.5 E:.5 A:.5 B:.5 C':.5 A:.5
-  C':1 B:1 A:2
+// The opening, which everyone knows. Ten seconds is about five bars.
+const OPENING = `
+  E:2 E:3 G#:1 F:1 E:1
+  G#:2 G#:3 B:1 A:1 G#:1
+  A:2 A:3 C':1 B:1 A:1
+`;
+const MELODY = notes(`
+  ${OPENING} G#:2 F:.5 G#:.5 F:1 E:2 D:.5 F:.5 E:1
+  ${OPENING} G#:2 F:.5 G#:.5 F:1 E:4
 `);
 
-const SONG = [
-  ...VERSE, ...phrase("G#:.5 F:.5 G#:2"),
-  ...VERSE, ...phrase("G#:.5 F:.5 E:2"),
-  ...NERANENA, ...NERANENA,
-  ...URU
-];
+// Oom-pah backing: each beat is a bass note, then a chord.
+const CHORDS = { E: ["E3", "G#3", "B3"], Am: ["A2", "A3", "C4"], Dm: ["D3", "F3", "A3"] };
+const BEATS = `
+  E E E E  E E E E  Am Am Am Am  E Dm E E
+  E E E E  E E E E  Am Am Am Am  E Dm E E
+`.trim().split(/\s+/);
+
+// Add one note into the mix, starting at the given eighth.
+function add(mix, frequencies, start, eighths, level) {
+  const from = Math.round(start * EIGHTH_SECONDS * RATE);
+  const length = Math.round(eighths * EIGHTH_SECONDS * RATE);
+
+  for (let i = 0; i < length && from + i < mix.length; i++) {
+    // Short fades stop clicks and keep repeated notes apart.
+    const fade = Math.min(1, i / (RATE * 0.01), (length - i) / (RATE * 0.04));
+    for (const frequency of frequencies) {
+      const angle = 2 * Math.PI * frequency * i / RATE;
+      // Extra overtones give a reedy, accordion-like sound.
+      const wave = Math.sin(angle) + 0.5 * Math.sin(2 * angle) + 0.35 * Math.sin(3 * angle) + 0.2 * Math.sin(4 * angle);
+      mix[from + i] += wave / 2.05 * fade * level / frequencies.length;
+    }
+  }
+}
 
 // 48 kHz stereo 16-bit, which is what Discord takes.
 function render() {
-  const song = Buffer.concat(SONG.map(note => {
-    const [name, beats] = note.split(":");
-    const length = Math.round(Number(beats) * BEAT_SECONDS * RATE);
-    const pcm = Buffer.alloc(length * 4);
+  const mix = new Float32Array(SECONDS * RATE);
 
-    for (let i = 0; i < length; i++) {
-      const angle = 2 * Math.PI * PITCH[name] * i / RATE;
-      // Short fades stop clicks and keep repeated notes apart.
-      const fade = Math.min(1, i / (RATE * 0.01), (length - i) / (RATE * 0.05));
-      const wave = (Math.sin(angle) + 0.3 * Math.sin(2 * angle) + 0.15 * Math.sin(3 * angle)) / 1.45;
-      const sample = Math.round(wave * fade * VOLUME * 32767);
-      pcm.writeInt16LE(sample, i * 4);
-      pcm.writeInt16LE(sample, i * 4 + 2);
-    }
-    return pcm;
-  }));
-
-  const clip = song.subarray(0, SECONDS * RATE * 4);
-  const samples = clip.length / 4;
-  for (let i = 0; i < samples; i++) {
-    const gain = 1 - i / (samples - 1);
-    const sample = Math.round(clip.readInt16LE(i * 4) * gain);
-    clip.writeInt16LE(sample, i * 4);
-    clip.writeInt16LE(sample, i * 4 + 2);
+  let at = 0;
+  for (const { name, eighths } of MELODY) {
+    add(mix, [PITCH[name]], at, eighths, 0.7);
+    at += eighths;
   }
-  return clip;
+  BEATS.forEach((chord, beat) => {
+    const [bass, ...upper] = CHORDS[chord].map(name => PITCH[name]);
+    add(mix, [bass], beat * 2, 0.8, 0.3);
+    add(mix, upper, beat * 2 + 1, 0.8, 0.2);
+  });
+
+  const pcm = Buffer.alloc(mix.length * 4);
+  for (let i = 0; i < mix.length; i++) {
+    const gain = 1 - i / (mix.length - 1);
+    const sample = Math.round(mix[i] * gain * VOLUME * 32767);
+    pcm.writeInt16LE(sample, i * 4);
+    pcm.writeInt16LE(sample, i * 4 + 2);
+  }
+  return pcm;
 }
 
 const audio = render();
