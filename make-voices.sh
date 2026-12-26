@@ -22,7 +22,7 @@ while read -r line; do
   # A slightly lowered voice, a faint deeper one under it and a short echo.
   # Anything heavier and the words get lost.
   # ffmpeg now and then hangs on this graph, so give up and try again.
-  until timeout 20 ffmpeg -nostdin -v error -y -filter_complex_threads 1 -i "$tmp/raw.wav" -filter_complex "[0]aresample=48000,asplit=2[a][b];[a]asetrate=48000*0.85,aresample=48000,atempo=0.941[a1];[b]asetrate=48000*0.64,aresample=48000,atempo=1.25[b1];[a1][b1]amix=inputs=2:weights=1 0.1:normalize=0,highpass=f=60,equalizer=f=2500:t=q:w=1:g=5,apad=pad_dur=0.6,aecho=0.9:0.85:80:0.15,loudnorm=I=-16:TP=-2,aresample=48000" \
+  until timeout 20 ffmpeg -nostdin -v error -y -filter_complex_threads 1 -i "$tmp/raw.wav" -filter_complex "[0]aresample=48000,asplit=2[a][b];[a]asetrate=48000*0.76,aresample=48000,atempo=1.053[a1];[b]asetrate=48000*0.57,aresample=48000,atempo=1.404[b1];[a1][b1]amix=inputs=2:weights=1 0.12:normalize=0,highpass=f=60,equalizer=f=2500:t=q:w=1:g=5,apad=pad_dur=0.6,aecho=0.9:0.85:80:0.15,loudnorm=I=-16:TP=-2,aresample=48000" \
     -ac 2 -c:a libopus -b:a 64k -frame_duration 20 "$root/sounds/scary$i.ogg"; do echo "Retrying clip $i"; done
 done <<'LINES'
 I can hear you.
@@ -39,8 +39,8 @@ Your time is running out.
 Do you hear that scratching?
 Something is under your bed.
 Lock your door.
-That was not your friend talking.
-Count yourselves. There is one too many.
+That was never your friend.
+Count again. There is one too many.
 I am inside the walls.
 Look out the window.
 Nobody is coming to save you.
@@ -55,13 +55,13 @@ Your reflection moved without you.
 The knocking is coming from inside.
 Sleep well tonight. I will.
 One of you will not be here tomorrow.
-Say my name.
+Go on. Say my name.
 I remember what you did.
 Don't blink.
 The basement door is open.
 Your headphones are not the only thing on your head.
 I am getting hungry.
-Feed me.
+You are going to feed me.
 Keep talking. I love your voices.
 Midnight is coming.
 Did you really think you were safe?
