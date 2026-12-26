@@ -117,8 +117,8 @@ function connect(channel) {
     const current = channel.guild.channels.cache.get(connection.joinConfig.channelId);
     if (!current) return;
 
-    if (keyword === "CANDY") {
-      console.log(`Candy heard from ${userId}`);
+    if (keyword === "BOT") {
+      console.log(`Bot heard from ${userId}`);
       const on = toggleImmune(userId);
       if (on === null) return;
       // Already in jail? Let them out now.

@@ -3,4 +3,4 @@
 ▁SO R RY @SORRY
 ▁JO B :1.5 #0.2 @JOB
 ▁GA NG :1.5 #0.2 @GANG
-▁CAN D Y :1.5 #0.2 @CANDY
+▁BO T :2.0 #0.15 @BOT
