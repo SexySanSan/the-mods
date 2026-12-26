@@ -13,6 +13,8 @@ const {
 const VOLUME = 0.06;
 const BEAT_SECONDS = 0.46;
 const RATE = 48000;
+// How long it plays, getting quieter the whole way.
+const SECONDS = 10;
 
 const PITCH = { C: 261.63, D: 293.66, E: 329.63, F: 349.23, "G#": 415.3, A: 440, B: 493.88, "C'": 523.25, "D'": 587.33 };
 
@@ -46,7 +48,7 @@ const SONG = [
 
 // 48 kHz stereo 16-bit, which is what Discord takes.
 function render() {
-  return Buffer.concat(SONG.map(note => {
+  const song = Buffer.concat(SONG.map(note => {
     const [name, beats] = note.split(":");
     const length = Math.round(Number(beats) * BEAT_SECONDS * RATE);
     const pcm = Buffer.alloc(length * 4);
@@ -62,6 +64,16 @@ function render() {
     }
     return pcm;
   }));
+
+  const clip = song.subarray(0, SECONDS * RATE * 4);
+  const samples = clip.length / 4;
+  for (let i = 0; i < samples; i++) {
+    const gain = 1 - i / (samples - 1);
+    const sample = Math.round(clip.readInt16LE(i * 4) * gain);
+    clip.writeInt16LE(sample, i * 4);
+    clip.writeInt16LE(sample, i * 4 + 2);
+  }
+  return clip;
 }
 
 const audio = render();
