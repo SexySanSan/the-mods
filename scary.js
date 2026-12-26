@@ -1,6 +1,6 @@
 // Now and then, say something in the call in a really scary voice.
-// The clips in sounds/ were made ahead of time: Piper's public domain LJSpeech
-// voice, pitched down, layered and echoed with ffmpeg (see make-voices.sh).
+// The clips in sounds/ were made ahead of time, each line in two voices (see
+// make-voices.sh), and one is picked at random.
 const fs = require("fs");
 const path = require("path");
 const { createAudioResource, StreamType } = require("@discordjs/voice");
