@@ -351,7 +351,6 @@ async function start() {
   } catch (error) {
     console.error("Could not check the Message Content Intent:", error.message);
   }
-  if (!process.env.GEMINI_API_KEY) console.log("GEMINI_API_KEY is missing, so he won't chat in text");
   await client.login(process.env.DISCORD_TOKEN);
 }
 
