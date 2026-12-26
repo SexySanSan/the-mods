@@ -15,7 +15,7 @@ async function activateJail(channel, exemptId) {
   active.set(guild.id, jail);
 
   const members = [...channel.members.values()].filter(m =>
-    !m.user.bot && m.id !== exemptId && !isImmune(guild.id, m.id));
+    !m.user.bot && m.id !== exemptId && !isImmune(m.id));
 
   let jailed = 0;
   jail.removing = Promise.all(members.map(async member => {
