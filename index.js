@@ -20,6 +20,7 @@ const { isImmune, toggleImmune, tellImmune, restoreImmune } = require("./immune"
 const { activateJail, release, releaseAll, releaseMember } = require("./jail");
 const { listen } = require("./listen");
 const { playSong } = require("./song");
+const { haunt } = require("./scary");
 const { donnie } = require("./donnie");
 
 const client = new Client({
@@ -232,10 +233,20 @@ function leaveEmpty(guild) {
   }
 }
 
+// Calls the bot is in that have someone to hear it.
+const occupiedCalls = () => client.guilds.cache
+  .filter(guild => {
+    const channel = guild.members.me?.voice.channel;
+    return channel && peopleIn(channel) > 0;
+  })
+  .map(guild => getVoiceConnection(guild.id))
+  .filter(Boolean);
+
 client.once("ready", async () => {
   console.log(`PTT Jail online as ${client.user.tag}`);
   await restoreImmune(client);
   client.guilds.cache.forEach(updateVoice);
+  haunt(occupiedCalls);
   await Promise.all(client.guilds.cache.map(registerCommands));
 });
 
