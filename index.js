@@ -5,7 +5,10 @@ const {
   Client,
   GatewayIntentBits,
   ChannelType,
-  PermissionFlagsBits
+  PermissionFlagsBits,
+  REST,
+  Routes,
+  ApplicationFlags
 } = require("discord.js");
 
 const {
@@ -21,13 +24,15 @@ const { activateJail, release, releaseAll, releaseMember } = require("./jail");
 const { listen } = require("./listen");
 const { playSong } = require("./song");
 const { haunt, sayScary } = require("./scary");
+const { chat } = require("./chat");
 const { donnie } = require("./donnie");
 
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
     GatewayIntentBits.GuildVoiceStates,
-    GatewayIntentBits.GuildMembers
+    GatewayIntentBits.GuildMembers,
+    GatewayIntentBits.GuildMessages
   ]
 });
 
@@ -259,6 +264,8 @@ client.once("ready", async () => {
 
 client.on("guildCreate", registerCommands);
 
+client.on("messageCreate", chat);
+
 client.on("voiceStateUpdate", (oldState, newState) => {
   updateVoice(newState.guild);
 
@@ -329,4 +336,23 @@ process.once("SIGTERM", async () => {
   process.exit(0);
 });
 
-client.login(process.env.DISCORD_TOKEN);
+// Reading every message needs the "Message Content Intent" switch in Discord's
+// developer portal. Asking for it while it's off stops the bot logging in, so
+// check first. Without it he only hears messages that @mention him.
+async function start() {
+  try {
+    const app = await new REST().setToken(process.env.DISCORD_TOKEN).get(Routes.currentApplication());
+    const allowed = ApplicationFlags.GatewayMessageContent | ApplicationFlags.GatewayMessageContentLimited;
+    if (app.flags & allowed) {
+      client.options.intents = client.options.intents.add(GatewayIntentBits.MessageContent);
+    } else {
+      console.log("Message Content Intent is off, so he only answers @mentions");
+    }
+  } catch (error) {
+    console.error("Could not check the Message Content Intent:", error.message);
+  }
+  if (!process.env.GEMINI_API_KEY) console.log("GEMINI_API_KEY is missing, so he won't chat in text");
+  await client.login(process.env.DISCORD_TOKEN);
+}
+
+start();
