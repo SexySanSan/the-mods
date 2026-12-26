@@ -19,6 +19,7 @@ const commands = require("./commands");
 const { activateJail, release, releaseAll, releaseMember } = require("./jail");
 const { listen } = require("./listen");
 const { playSong } = require("./song");
+const { warn } = require("./warn");
 
 const client = new Client({
   intents: [
@@ -131,6 +132,13 @@ function connect(channel) {
       await current.send(`<@${userId}> that word is banned`)
         .catch(error => console.error("Could not announce:", error.message));
       await member.voice.disconnect("Said a banned word");
+      return;
+    }
+
+    if (keyword === "GANG") {
+      console.log(`Gang heard from ${userId}`);
+      const member = current.members.get(userId);
+      if (member) await warn(member);
       return;
     }
 
