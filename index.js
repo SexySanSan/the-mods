@@ -18,6 +18,7 @@ const {
 const commands = require("./commands");
 const { activateJail, release, releaseAll, releaseMember } = require("./jail");
 const { listen } = require("./listen");
+const { playSong } = require("./song");
 
 const client = new Client({
   intents: [
@@ -39,6 +40,8 @@ async function registerCommands(guild) {
 
 // People being moved right now, so a second "stop" can't strand them.
 const bouncing = new Set();
+// People on their way back from a bounce, who aren't new to the call.
+const returning = new Set();
 
 // Move someone to a random other voice channel and straight back.
 async function bounce(channel, userId) {
@@ -67,8 +70,10 @@ async function bounce(channel, userId) {
   try {
     await member.voice.setChannel(others[Math.floor(Math.random() * others.length)]);
     await new Promise(resolve => setTimeout(resolve, 1000));
+    returning.add(userId);
     await member.voice.setChannel(channel);
   } catch (error) {
+    returning.delete(userId);
     console.error("Could not move", userId, error.message);
   } finally {
     bouncing.delete(userId);
@@ -216,7 +221,16 @@ client.once("ready", async () => {
 
 client.on("guildCreate", registerCommands);
 
-client.on("voiceStateUpdate", (oldState, newState) => updateVoice(newState.guild));
+client.on("voiceStateUpdate", (oldState, newState) => {
+  updateVoice(newState.guild);
+
+  // Muting and the like also land here, so only count a change of channel.
+  if (!newState.channelId || oldState.channelId === newState.channelId) return;
+  if (newState.member?.user.bot || returning.delete(newState.id)) return;
+
+  const connection = getVoiceConnection(newState.guild.id);
+  if (connection?.joinConfig.channelId === newState.channelId) playSong(connection);
+});
 
 client.on("interactionCreate", async interaction => {
   if (!interaction.isChatInputCommand()) return;
